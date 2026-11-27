@@ -1,0 +1,245 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="description" content="Gráfico Smart Money Concepts en vivo: FVG, order blocks, BOS/CHOCH y liquidez."><link rel="icon" href="icono.png"></head><body><title>SMC Terminal</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: terminal de trading — barra superior de controles, gráfico que ocupa todo, panel de lectura a la derecha (abajo en móvil). Look oscuro deliberado, un solo tema. */
+:root {
+  color-scheme: dark;
+  --bg: #0b0e13;
+  --panel: #10151d;
+  --line: #1d2531;
+  --fg: #d5dce6;
+  --muted: #7c8899;
+  --accent: #e3ad47;
+  --bull: #77dd76;
+  --bear: #ff6962;
+  --font-display: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 14px; margin: 0; }
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+.barra {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.marca { font-family: var(--font-display); font-weight: 800; letter-spacing: .02em; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.marca b { color: var(--accent); }
+.marca .sello { width: 10px; height: 10px; border: 2px solid var(--accent); transform: rotate(45deg); }
+.grupo { display: flex; align-items: center; gap: 6px; }
+.grupo label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+input, select, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+input, select { padding: 6px 8px; }
+#simbolo { width: 110px; font-family: var(--font-data); text-transform: uppercase; }
+#velas { width: 70px; font-family: var(--font-data); }
+.tfs { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.tfs button { border: 0; border-radius: 0; padding: 6px 9px; font-family: var(--font-data); font-size: 12px; background: transparent; cursor: pointer; color: var(--muted); }
+.tfs button + button { border-left: 1px solid var(--line); }
+.tfs button[aria-pressed="true"] { background: var(--accent); color: #17120a; font-weight: 500; }
+.tfs button:disabled { opacity: .3; cursor: not-allowed; }
+.btn { padding: 6px 12px; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn.primario { background: var(--accent); color: #17120a; border-color: var(--accent); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.estado { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.punto { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.punto.vivo { background: var(--bull); box-shadow: 0 0 0 3px rgba(119,221,118,.15); }
+.punto.captura { background: var(--accent); }
+.cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 0; }
+.zona-grafico { position: relative; min-height: 0; min-width: 0; }
+#grafico { position: absolute; inset: 0; }
+.aviso { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 24px; }
+.aviso.error { color: var(--bear); }
+.lateral { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding-block: 16px; padding-left: 16px; padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 20px; }
+.precio { display: flex; flex-direction: column; gap: 4px; }
+.precio .par { font-family: var(--font-display); font-weight: 700; font-size: 13px; color: var(--muted); letter-spacing: .04em; }
+.precio .valor { font-family: var(--font-data); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sube { color: var(--bull); } .baja { color: var(--bear); }
+.sesgo { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+.sesgo .pill { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; }
+.pill.sube { background: rgba(119,221,118,.14); } .pill.baja { background: rgba(255,105,98,.14); }
+.sesgo small { color: var(--muted); display: block; font-size: 12px; margin-top: 2px; }
+h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 8px; }
+.lista { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lista li { display: grid; grid-template-columns: 3px 1fr auto; gap: 10px; align-items: center; font-family: var(--font-data); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lista li::before { content: ""; align-self: stretch; border-radius: 2px; background: var(--c, var(--muted)); }
+.lista .dist { color: var(--muted); }
+.vacio { color: var(--muted); font-size: 12px; }
+.capas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.capa { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; user-select: none; }
+.capa input { accent-color: var(--accent); margin: 0; }
+.capa:has(input:not(:checked)) { color: var(--muted); }
+.nota { font-size: 11px; color: var(--muted); line-height: 1.5; }
+@media (max-width: 820px) {
+  .app { height: auto; }
+  .cuerpo { grid-template-columns: 1fr; }
+  .zona-grafico { height: 62vh; min-height: 340px; }
+  .lateral { border-left: 0; border-top: 1px solid var(--line); padding-left: max(16px, env(safe-area-inset-left, 0px)); }
+  .estado { margin-left: 0; width: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) { .punto.vivo { animation: latido 2s ease-in-out infinite; } }
+@keyframes latido { 50% { opacity: .45; } }
+</style>
+
+<div class="app">
+  <header class="barra">
+    <div class="marca"><span class="sello"></span>SMC <b>Terminal</b></div>
+    <div class="grupo">
+      <label for="simbolo">Par</label>
+      <input id="simbolo" list="pares" value="BTCUSDT" autocomplete="off" spellcheck="false">
+      <datalist id="pares"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option></datalist>
+    </div>
+    <div class="tfs" id="tfs" role="group" aria-label="Temporalidad"></div>
+    <div class="grupo">
+      <label for="velas">Velas</label>
+      <input id="velas" type="number" min="30" max="1000" step="10" value="100">
+    </div>
+    <button class="btn primario" id="actualizar">Actualizar</button>
+    <div class="estado"><span class="punto" id="punto"></span><span id="estado">Cargando…</span></div>
+  </header>
+  <div class="cuerpo">
+    <main class="zona-grafico">
+      <div id="grafico"></div>
+      <div class="aviso" id="aviso">Cargando velas de Binance…</div>
+    </main>
+    <aside class="lateral">
+      <section class="precio">
+        <span class="par" id="par">—</span>
+        <span class="valor" id="valor">—</span>
+        <span id="cambio" class="nota">—</span>
+      </section>
+      <section class="sesgo" id="sesgo"><span class="vacio">Sin ruptura de estructura en la ventana.</span></section>
+      <section><h2>Order blocks sin mitigar</h2><ul class="lista" id="obs"></ul></section>
+      <section><h2>Fair value gaps abiertos</h2><ul class="lista" id="fvgs"></ul></section>
+      <section><h2>Liquidez sin barrer</h2><ul class="lista" id="liq"></ul></section>
+      <section><h2>Capas</h2><div class="capas" id="capas"></div></section>
+      <p class="nota" id="pie">Datos spot públicos de Binance, horas en UTC. Los cálculos corren en tu navegador. Indicadores de la librería smartmoneyconcepts.</p>
+    </aside>
+  </div>
+</div>
+
+<script>window.SMC_MODO = "navegador";</script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@4.1.1/plotly.min.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+<script src="navegador.js"></script>
+<script>
+(() => {
+  const MODO = window.SMC_MODO;                      // "vivo" (servidor/escritorio) o "captura" (vista estática)
+  const TFS = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"];
+  const COLORES = { fvg: "#e8d44d", swings: "#9aa4b2", bos: "#f39c4a", ob: "#77dd76", liq: "#d98cff", phl: "#62b6ff", ses: "#a98bff", ret: "#ffffff" };
+  const $ = id => document.getElementById(id);
+  const leer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+  const st = { simbolo: "BTCUSDT", tf: "15m", velas: 100, ocultos: new Set(leer("smc-ocultos") || []), datos: null, indice: null };
+  const prefs = leer("smc-prefs"); if (prefs) Object.assign(st, { simbolo: prefs.simbolo || st.simbolo, tf: prefs.tf || st.tf, velas: prefs.velas || st.velas });
+
+  const dec = p => p >= 1000 ? 2 : p >= 1 ? 4 : 6;
+  const fmt = (n, p = n) => n == null ? "—" : n.toLocaleString("es-AR", { minimumFractionDigits: dec(p), maximumFractionDigits: dec(p) });
+
+  // Temporalidades
+  TFS.forEach(tf => { const b = document.createElement("button"); b.textContent = tf; b.dataset.tf = tf; b.onclick = () => { st.tf = tf; cargar(); }; $("tfs").append(b); });
+  function marcarTf() {
+    document.querySelectorAll("#tfs button").forEach(b => {
+      b.setAttribute("aria-pressed", b.dataset.tf === st.tf);
+      if (MODO === "captura" && st.indice) b.disabled = !st.indice.capturas.some(c => c.simbolo === st.simbolo && c.tf === b.dataset.tf);
+    });
+  }
+
+  $("actualizar").onclick = () => { st.simbolo = $("simbolo").value.trim().toUpperCase() || "BTCUSDT"; st.velas = +$("velas").value || 100; cargar(); };
+  $("simbolo").addEventListener("keydown", e => { if (e.key === "Enter") $("actualizar").click(); });
+  $("velas").addEventListener("keydown", e => { if (e.key === "Enter") $("actualizar").click(); });
+
+  function aviso(texto, error) { const a = $("aviso"); a.hidden = !texto; a.textContent = texto || ""; a.classList.toggle("error", !!error); }
+
+  let pedido = 0;
+  async function cargar(silencioso) {
+    $("simbolo").value = st.simbolo; $("velas").value = st.velas; marcarTf();
+    if (MODO === "captura" && st.indice && !st.indice.capturas.some(c => c.simbolo === st.simbolo && c.tf === st.tf)) {
+      const alt = st.indice.capturas.find(c => c.simbolo === st.simbolo) || st.indice.capturas[0];
+      st.simbolo = alt.simbolo; st.tf = alt.tf; return cargar();
+    }
+    guardar("smc-prefs", { simbolo: st.simbolo, tf: st.tf, velas: st.velas });
+    const yo = ++pedido;
+    if (!silencioso) { aviso(st.datos ? "" : "Cargando velas de Binance…"); $("estado").textContent = "Actualizando…"; }
+    try {
+      let j;
+      if (MODO === "navegador") {
+        j = await window.SMC_PY(st.simbolo, st.tf, st.velas, t => { if (!st.datos) aviso(t); $("estado").textContent = t; });
+      } else {
+        const url = MODO === "vivo"
+          ? `api/grafico?simbolo=${encodeURIComponent(st.simbolo)}&tf=${st.tf}&velas=${st.velas}`
+          : `datos/${st.simbolo}_${st.tf}.json`;
+        const r = await fetch(url); j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.statusText);
+      }
+      if (yo !== pedido) return;
+      st.datos = j; aviso(""); dibujar(); panel();
+    } catch (e) {
+      if (yo !== pedido) return;
+      $("estado").textContent = "Error";
+      if (!silencioso) aviso(e.message || "No se pudieron cargar los datos.", true);
+    }
+  }
+
+  function visible(n) { return !n || !n.startsWith("smc:") || !st.ocultos.has(n.slice(4)); }
+  function dibujar() {
+    const f = st.datos.fig;
+    const layout = Object.assign({}, f.layout, {
+      shapes: (f.layout.shapes || []).filter(s => visible(s.name)),
+      annotations: (f.layout.annotations || []).filter(a => visible(a.name)),
+      uirevision: st.simbolo + st.tf, autosize: true,
+    });
+    delete layout.width; delete layout.height;
+    Plotly.react("grafico", f.data.filter(t => visible(t.name)), layout,
+      { responsive: true, displaylogo: false, scrollZoom: true, modeBarButtonsToRemove: ["select2d", "lasso2d", "autoScale2d"] });
+  }
+
+  function li(color, izq, der) { const e = document.createElement("li"); e.style.setProperty("--c", color); e.innerHTML = `<span>${izq}</span><span class="dist">${der}</span>`; return e; }
+  function lista(id, items, vacio, fila) { const ul = $(id); ul.replaceChildren(); if (!items.length) { ul.innerHTML = `<li class="vacio" style="display:block">${vacio}</li>`; return; } items.forEach(x => ul.append(fila(x))); }
+
+  function panel() {
+    const i = st.datos.info, p = i.precio;
+    $("par").textContent = `${i.simbolo} · ${i.temporalidad} · ${i.velas} velas`;
+    $("valor").textContent = fmt(p);
+    $("cambio").innerHTML = `<span class="${i.cambio >= 0 ? "sube" : "baja"}">${i.cambio >= 0 ? "+" : ""}${i.cambio.toFixed(2)} %</span> en la ventana · última vela ${i.actualizado} UTC`;
+    const e = i.estructura;
+    $("sesgo").innerHTML = e
+      ? `<span class="pill ${e.alcista ? "sube" : "baja"}">${e.alcista ? "Alcista" : "Bajista"}</span><div>${e.tipo} ${e.alcista ? "alcista" : "bajista"}<small>Nivel ${fmt(e.nivel, p)} · ${e.fecha.slice(5, 16)}</small></div>`
+      : `<span class="vacio">Sin ruptura de estructura en la ventana.</span>`;
+    lista("obs", i.order_blocks, "Ninguno en la ventana.", o => li(o.alcista ? "var(--bull)" : "var(--bear)", `${fmt(o.bottom, p)} – ${fmt(o.top, p)}`, `${o.distancia.toFixed(2)} %${o.fuerza != null ? " · " + Math.round(o.fuerza) + "% fuerza" : ""}`));
+    lista("fvgs", i.fvg_abiertos, "Todos mitigados.", f => li(f.alcista ? "var(--bull)" : "var(--bear)", `${fmt(f.bottom, p)} – ${fmt(f.top, p)}`, `${f.distancia.toFixed(2)} %`));
+    lista("liq", i.liquidez, "Sin niveles pendientes.", l => li(COLORES.liq, fmt(l.nivel, p), l.arriba ? "por encima" : "por debajo"));
+    capas();
+    const enVivo = MODO !== "captura";
+    $("estado").textContent = enVivo ? "En vivo · se actualiza cada 30 s" : `Captura del ${st.indice.fecha} UTC · sin conexión a Binance`;
+    $("punto").className = "punto " + (enVivo ? "vivo" : "captura");
+  }
+
+  function capas() {
+    const cont = $("capas"); if (cont.childElementCount) return;
+    Object.entries(st.datos.grupos).forEach(([k, nombre]) => {
+      const l = document.createElement("label"); l.className = "capa"; l.title = nombre;
+      l.innerHTML = `<input type="checkbox" id="capa-${k}" ${st.ocultos.has(k) ? "" : "checked"}><span style="width:8px;height:8px;border-radius:2px;background:${COLORES[k]}"></span>${nombre}`;
+      l.querySelector("input").onchange = ev => { ev.target.checked ? st.ocultos.delete(k) : st.ocultos.add(k); guardar("smc-ocultos", [...st.ocultos]); dibujar(); };
+      cont.append(l);
+    });
+  }
+
+  async function iniciar() {
+    if (MODO === "captura") {
+      try { st.indice = await (await fetch("datos/indice.json")).json(); } catch { aviso("No se encontró la captura de datos.", true); return; }
+      $("pares").innerHTML = [...new Set(st.indice.capturas.map(c => c.simbolo))].map(s => `<option>${s}</option>`).join("");
+      $("velas").disabled = true;
+    } else {
+      setInterval(() => { if (!document.hidden) cargar(true); }, 30000);
+    }
+    cargar();
+  }
+  iniciar();
+})();
+</script>
+</body></html>
