@@ -5,6 +5,7 @@ con las MISMAS funciones de tests/generate_gif.py. Cada traza/forma/anotación q
 indicador (campo `name` = "smc:<grupo>") para que la interfaz pueda mostrarlos u ocultarlos sin recalcular.
 """
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -34,9 +35,18 @@ GRUPOS = {
     "ob": "Order Blocks",
     "liq": "Liquidez",
     "phl": "Máx./mín. previos",
-    "ses": "Sesión de Londres",
     "ret": "Retrocesos",
+    "ses_asia": "Sesión Asia",
+    "ses_lon": "Sesión Londres",
+    "ses_ny": "Sesión Nueva York",
 }
+
+# Con qué período se comparan los máximos/mínimos previos según la temporalidad del gráfico
+PERIODO_PREVIO = {"1m": "1h", "5m": "4h", "15m": "1D", "30m": "1D", "1h": "1D", "4h": "1W", "1d": "MS"}
+NOMBRE_PERIODO = {"1h": "hora", "4h": "4 h", "1D": "día", "1W": "semana", "MS": "mes"}
+# Sesiones (horario UTC de la librería) y su color; solo tienen sentido hasta 1h
+SESIONES = [("ses_asia", "Tokyo", "#4f8cff"), ("ses_lon", "London", "#16866E"), ("ses_ny", "New York", "#e3ad47")]
+INTRADIARIAS = {"1m", "5m", "15m", "30m", "1h"}
 
 _cache: dict = {}
 
@@ -87,6 +97,8 @@ def _etiquetar(fig, grupo, desde):
         s.name = f"smc:{grupo}"
     for a in (fig.layout.annotations or ())[n_notas:]:
         a.name = f"smc:{grupo}"
+        if a.text:  # el original imprime porcentajes con 15 decimales: "(29.836971282958984%)"
+            a.text = re.sub(r"(\d+\.\d)\d{2,}%", r"\1%", a.text)
 
 
 def _conteo(fig):
@@ -147,7 +159,7 @@ def grafico(simbolo="BTCUSDT", temporalidad="15m", cantidad=100, swing_length=5)
     if temporalidad not in TEMPORALIDADES:
         raise ValueError(f"Temporalidad no válida: {temporalidad}")
     cantidad = max(30, min(int(cantidad), 1000))
-    return construir(velas(simbolo, temporalidad, cantidad), simbolo, temporalidad, swing_length)
+    return construir(velas(simbolo, temporalidad, cantidad), simbolo, temporalidad, _swing(swing_length))
 
 
 def respuesta_json(fig, info) -> str:
@@ -157,13 +169,40 @@ def respuesta_json(fig, info) -> str:
         fig.to_json(), json.dumps(info), json.dumps(GRUPOS, ensure_ascii=False))
 
 
-def json_desde_klines(texto: str, simbolo: str, temporalidad: str) -> str:
+def json_desde_klines(texto: str, simbolo: str, temporalidad: str, swing_length=5) -> str:
     """Usado por la versión web: el navegador descarga las velas y Python (Pyodide) hace el resto."""
     import json
-    return respuesta_json(*construir(df_desde_klines(json.loads(texto)), simbolo.upper(), temporalidad))
+    return respuesta_json(*construir(df_desde_klines(json.loads(texto)), simbolo.upper(), temporalidad,
+                                     _swing(swing_length)))
+
+
+def _swing(valor):
+    return max(2, min(int(valor), 50))
+
+
+def add_sesiones(fig, df, clave, sesion, color):
+    """Un rectángulo por sesión (en vez de uno por vela) con el máximo y mínimo de esa sesión."""
+    s = smc.sessions(df, session=sesion)
+    activo = s["Active"].to_numpy()
+    i, n = 0, len(df)
+    while i < n:
+        if activo[i] != 1:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and activo[j + 1] == 1:
+            j += 1
+        alto, bajo = float(df["high"].iloc[i:j + 1].max()), float(df["low"].iloc[i:j + 1].min())
+        fig.add_shape(type="rect", x0=df.index[i], x1=df.index[min(j + 1, n - 1)], y0=bajo, y1=alto,
+                      line=dict(width=1, color=color, dash="dot"), fillcolor=color, opacity=0.07, layer="below")
+        fig.add_annotation(x=df.index[i], y=alto, text=GRUPOS[clave].replace("Sesión ", ""), showarrow=False, xanchor="left", yanchor="bottom",
+                           font=dict(size=9, color=color))
+        i = j + 1
+    return fig
 
 
 def construir(df, simbolo, temporalidad, swing_length=5):
+    swing_length = _swing(swing_length)
     fig = go.Figure(data=[go.Candlestick(
         x=df.index, open=df["open"], high=df["high"], low=df["low"], close=df["close"],
         increasing_line_color="#77dd76", decreasing_line_color="#ff6962", name="velas")])
@@ -174,20 +213,24 @@ def construir(df, simbolo, temporalidad, swing_length=5):
         "bos": smc.bos_choch(df, swings),
         "ob": smc.ob(df, swings),
         "liq": smc.liquidity(df, swings),
-        "phl": smc.previous_high_low(df, time_frame="4h"),
-        "ses": smc.sessions(df, session="London"),
+        "phl": smc.previous_high_low(df, time_frame=PERIODO_PREVIO.get(temporalidad, "1D")),
         "ret": smc.retracements(df, swings),
     }
     pasos = [
         ("fvg", "add_FVG", datos["fvg"]), ("swings", "add_swing_highs_lows", swings),
         ("bos", "add_bos_choch", datos["bos"]), ("ob", "add_OB", datos["ob"]),
         ("liq", "add_liquidity", datos["liq"]), ("phl", "add_previous_high_low", datos["phl"]),
-        ("ses", "add_sessions", datos["ses"]), ("ret", "add_retracements", datos["ret"]),
+        ("ret", "add_retracements", datos["ret"]),
     ]
     for grupo, funcion, valores in pasos:
         antes = _conteo(fig)
         fig = DIBUJO[funcion](fig, df, valores)
         _etiquetar(fig, grupo, antes)
+    if temporalidad in INTRADIARIAS:
+        for grupo, sesion, color in SESIONES:
+            antes = _conteo(fig)
+            fig = add_sesiones(fig, df, grupo, sesion, color)
+            _etiquetar(fig, grupo, antes)
 
     fig.update_layout(
         xaxis_rangeslider_visible=False, showlegend=False, dragmode="pan",
@@ -197,7 +240,9 @@ def construir(df, simbolo, temporalidad, swing_length=5):
         yaxis=dict(gridcolor="rgba(140,160,190,0.08)", side="right"),
     )
     info = resumen(df, swings, datos["bos"], datos["ob"], datos["fvg"], datos["liq"])
-    info.update(simbolo=simbolo, temporalidad=temporalidad, velas=len(df), actualizado=df.index[-1])
+    info.update(simbolo=simbolo, temporalidad=temporalidad, velas=len(df), actualizado=df.index[-1],
+                swing=swing_length, sesiones=temporalidad in INTRADIARIAS,
+                periodo_previo=NOMBRE_PERIODO[PERIODO_PREVIO.get(temporalidad, "1D")])
     return fig, info
 
 
