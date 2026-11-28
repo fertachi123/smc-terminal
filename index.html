@@ -135,7 +135,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
         <ul class="lista" id="historial"></ul>
       </section>
       <section><h2>Capas</h2><div class="capas" id="capas"></div><p class="nota" id="nota-capas"></p></section>
-      <p class="nota" id="pie">Datos spot públicos de Binance, horas en UTC. Los cálculos corren en tu navegador. Indicadores de la librería smartmoneyconcepts.</p>
+      <p class="nota" id="pie">Futuros USDT-M (perpetuos) de Binance, horas en UTC. Los cálculos corren en tu navegador. Indicadores de la librería smartmoneyconcepts.</p>
     </aside>
   </div>
 </div>
@@ -228,7 +228,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
 
   function panel() {
     const i = st.datos.info, p = i.precio;
-    $("par").textContent = `${i.simbolo} · ${i.temporalidad} · ${i.velas} velas`;
+    $("par").textContent = `${i.simbolo} Perp · ${i.temporalidad} · ${i.velas} velas`;
     $("valor").textContent = fmt(p);
     $("cambio").innerHTML = `<span class="${i.cambio >= 0 ? "sube" : "baja"}">${i.cambio >= 0 ? "+" : ""}${i.cambio.toFixed(2)} %</span> en la ventana · última vela ${i.actualizado} UTC`;
     const e = i.estructura;
@@ -246,7 +246,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
   }
 
   // ---- Tiempo real: WebSocket de Binance mueve la vela actual tick a tick; al cerrar una vela se recalculan los indicadores ----
-  const WS = ["wss://data-stream.binance.vision/ws/", "wss://stream.binance.com:9443/ws/"];
+  const WS = ["wss://fstream.binance.com/ws/"];
   const viva = { ws: null, clave: "", tick: null, conectado: false, intento: 0, pendiente: false, timer: null };
   const B64 = { f8: Float64Array, f4: Float32Array, i4: Int32Array, u4: Uint32Array, i2: Int16Array, u2: Uint16Array, i1: Int8Array, u1: Uint8Array };
   function aLista(v) {

@@ -51,8 +51,8 @@ INTRADIARIAS = {"1m", "5m", "15m", "30m", "1h"}
 _cache: dict = {}
 
 
-# data-api.binance.vision es el espejo oficial de datos públicos (no está bloqueado por país)
-BINANCE = ["https://data-api.binance.vision/api/v3/klines", "https://api.binance.com/api/v3/klines"]
+# Futuros USDT-M perpetuos de Binance (fapi, API pública sin clave)
+BINANCE = ["https://fapi.binance.com/fapi/v1/klines"]
 
 
 def df_desde_klines(klines) -> pd.DataFrame:
@@ -64,7 +64,7 @@ def df_desde_klines(klines) -> pd.DataFrame:
 
 
 def velas(simbolo: str, temporalidad: str, cantidad: int) -> pd.DataFrame:
-    """Últimas `cantidad` velas spot de Binance (API pública, sin clave). Caché de 20 s."""
+    """Últimas `cantidad` velas de futuros USDT-M (perpetuos) de Binance (API pública, sin clave). Caché de 20 s."""
     import requests
 
     clave = (simbolo, temporalidad, cantidad)

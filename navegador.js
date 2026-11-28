@@ -2,7 +2,7 @@
 // y las mismas funciones de dibujo; las velas se piden directo a la API pública de Binance.
 window.SMC_PY = (() => {
   const ARCHIVOS = ["smartmoneyconcepts/__init__.py", "smartmoneyconcepts/smc.py", "tests/generate_gif.py", "smc_core.py"];
-  const BINANCE = ["https://data-api.binance.vision/api/v3/klines", "https://api.binance.com/api/v3/klines"];
+  const BINANCE = ["https://fapi.binance.com/fapi/v1/klines"];
   let listo = null;
 
   async function preparar(progreso) {
