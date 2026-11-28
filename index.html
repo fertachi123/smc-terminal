@@ -187,6 +187,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
       st.simbolo = alt.simbolo; st.tf = alt.tf; return cargar();
     }
     guardar("smc-prefs", { simbolo: st.simbolo, tf: st.tf, velas: st.velas, swing: st.swing });
+    conectarVivo();
     const yo = ++pedido;
     if (!silencioso) { aviso(st.datos ? "" : "Cargando velas de Binance…"); $("estado").textContent = "Actualizando…"; }
     try {
@@ -201,7 +202,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
         if (!r.ok) throw new Error(j.error || r.statusText);
       }
       if (yo !== pedido) return;
-      st.datos = j; aviso(""); dibujar(); panel();
+      st.datos = j; prepararVelas(j); aviso(""); dibujar(); panel(); aplicarTick();
     } catch (e) {
       if (yo !== pedido) return;
       $("estado").textContent = "Error";
@@ -241,9 +242,68 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
     document.querySelectorAll(".capa[data-ses]").forEach(c => { c.classList.toggle("inactiva", !i.sesiones); c.querySelector("input").disabled = !i.sesiones; });
     $("nota-capas").textContent = `Máx./mín. previos del ${i.periodo_previo} anterior.` + (i.sesiones ? "" : " Las sesiones se muestran hasta 1h.");
     revisarAlertas(i);
-    const enVivo = MODO !== "captura";
-    $("estado").textContent = enVivo ? "En vivo · se actualiza cada 30 s" : `Captura del ${st.indice.fecha} UTC · sin conexión a Binance`;
-    $("punto").className = "punto " + (enVivo ? "vivo" : "captura");
+    estadoVivo();
+  }
+
+  // ---- Tiempo real: WebSocket de Binance mueve la vela actual tick a tick; al cerrar una vela se recalculan los indicadores ----
+  const WS = ["wss://data-stream.binance.vision/ws/", "wss://stream.binance.com:9443/ws/"];
+  const viva = { ws: null, clave: "", tick: null, conectado: false, intento: 0, pendiente: false, timer: null };
+  const B64 = { f8: Float64Array, f4: Float32Array, i4: Int32Array, u4: Uint32Array, i2: Int16Array, u2: Uint16Array, i1: Int8Array, u1: Uint8Array };
+  function aLista(v) {
+    if (!v || !v.bdata) return Array.from(v || []);
+    const b = atob(v.bdata), u = new Uint8Array(b.length);
+    for (let k = 0; k < b.length; k++) u[k] = b.charCodeAt(k);
+    return Array.from(new (B64[v.dtype] || Float64Array)(u.buffer));
+  }
+  function trazaVelas(d) { return d.fig.data.find(t => t.type === "candlestick"); }
+  function prepararVelas(d) {   // pasa las velas a listas normales para poder modificarlas en vivo
+    const t = trazaVelas(d); if (!t) return;
+    ["x", "open", "high", "low", "close"].forEach(k => t[k] = aLista(t[k]));
+  }
+  const hora = ms => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+
+  function estadoVivo() {
+    if (MODO === "captura") { $("estado").textContent = `Captura del ${st.indice.fecha} UTC · sin conexión a Binance`; $("punto").className = "punto captura"; return; }
+    $("estado").textContent = viva.conectado ? "En vivo · tiempo real" : "Conectando al tiempo real…";
+    $("punto").className = "punto " + (viva.conectado ? "vivo" : "");
+  }
+
+  function conectarVivo() {
+    if (MODO === "captura") return;
+    const clave = `${st.simbolo.toLowerCase()}@kline_${st.tf}`;
+    if (viva.ws && viva.clave === clave) return;
+    if (viva.ws) { viva.ws.onclose = null; viva.ws.close(); }
+    clearTimeout(viva.timer);
+    viva.clave = clave; viva.tick = null; viva.conectado = false; estadoVivo();
+    const ws = new WebSocket(WS[viva.intento % WS.length] + clave); viva.ws = ws;
+    ws.onopen = () => { viva.intento = 0; viva.conectado = true; estadoVivo(); };
+    ws.onmessage = ev => {
+      const k = JSON.parse(ev.data).k; if (!k) return;
+      viva.tick = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, cerrada: k.x };
+      if (!viva.pendiente) { viva.pendiente = true; requestAnimationFrame(() => { viva.pendiente = false; aplicarTick(); }); }
+      if (k.x) setTimeout(() => cargar(true), 1500);   // vela cerrada: recalcular FVG, OB, BOS…
+    };
+    ws.onclose = () => {
+      if (viva.ws !== ws) return;
+      viva.ws = null; viva.conectado = false; viva.intento++; estadoVivo();
+      viva.timer = setTimeout(conectarVivo, Math.min(30000, 1000 * 2 ** Math.min(viva.intento, 5)));
+    };
+  }
+
+  function aplicarTick() {
+    const k = viva.tick, d = st.datos; if (!k || !d) return;
+    const t = trazaVelas(d); if (!t || !t.x.length) return;
+    const x = hora(k.t), n = t.x.length - 1;
+    if (x === t.x[n]) { t.open[n] = k.o; t.high[n] = k.h; t.low[n] = k.l; t.close[n] = k.c; }
+    else if (x > t.x[n]) { t.x.push(x); t.open.push(k.o); t.high.push(k.h); t.low.push(k.l); t.close.push(k.c); }
+    else return;
+    const gd = $("grafico"), idx = (gd.data || []).findIndex(tr => tr.type === "candlestick");
+    if (idx >= 0) Plotly.restyle(gd, { x: [t.x.slice()], open: [t.open.slice()], high: [t.high.slice()], low: [t.low.slice()], close: [t.close.slice()] }, [idx]);
+    const i = d.info, cambio = (k.c / t.open[0] - 1) * 100;
+    $("valor").textContent = fmt(k.c, i.precio);
+    $("valor").className = "valor " + (k.c >= i.precio ? "sube" : "baja");
+    $("cambio").innerHTML = `<span class="${cambio >= 0 ? "sube" : "baja"}">${cambio >= 0 ? "+" : ""}${cambio.toFixed(2)} %</span> en la ventana · tiempo real`;
+    revisarAlertas({ ...i, precio: k.c });
   }
 
   function capas() {
@@ -289,7 +349,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
 
   function pintarHistorial() {
     const ul = $("historial"); ul.replaceChildren();
-    if (!st.historial.length) { ul.innerHTML = `<li class="vacio" style="display:block">${st.alertas ? "Esperando la próxima señal. Se revisa cada 30 s." : "Activalas para recibir un aviso con sonido."}</li>`; return; }
+    if (!st.historial.length) { ul.innerHTML = `<li class="vacio" style="display:block">${st.alertas ? "Esperando la próxima señal. Se revisa en tiempo real." : "Activalas para recibir un aviso con sonido."}</li>`; return; }
     st.historial.forEach(h => ul.append(li(h.alcista ? "var(--bull)" : "var(--bear)", `${h.texto}<br><span class="dist">${h.par} · ${h.detalle}</span>`, h.hora)));
   }
 
@@ -318,7 +378,7 @@ h2 { font-family: var(--font-display); font-size: 11px; font-weight: 700; text-t
       $("pares").innerHTML = [...new Set(st.indice.capturas.map(c => c.simbolo))].map(s => `<option>${s}</option>`).join("");
       $("velas").disabled = true; $("swing").disabled = true;
     } else {
-      setInterval(() => { if (!document.hidden) cargar(true); }, 30000);
+      setInterval(() => { if (!document.hidden) cargar(true); }, 60000);   // respaldo; el precio llega por WebSocket
     }
     cargar();
   }
